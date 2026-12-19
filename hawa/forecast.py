@@ -51,9 +51,17 @@ def classify(p50: float | None, p90: float | None, threshold: float = config.NEP
 
 
 def forecast(wide: pd.DataFrame, model: Forecaster, issued_at: pd.Timestamp | None = None) -> list[StationForecast]:
-    """Forecast the next 24 hours for every station from the hourly history in `wide`."""
-    issued_at = issued_at or wide.index.max()
-    history = wide.loc[: issued_at].tail(24 * 10)  # 10 days covers every lag and rolling window
+    """Forecast the next 24 hours for every station from the hourly history in `wide`.
+
+    `issued_at` is floored to the hour. It does not have to be a row of `wide`: hours with no
+    row (a reading that has not arrived yet, or rows dropped upstream) count as missing, so the
+    fallback chain decides between primary, neighbour and stale instead of the model crashing.
+    """
+    issued_at = pd.Timestamp(issued_at if issued_at is not None else wide.index.max()).floor("h")
+    # Every lag and rolling feature is a row shift, so it is only correct on a complete hourly
+    # grid. 10 days covers every lag and rolling window.
+    grid = pd.date_range(end=issued_at, periods=24 * 10, freq="h", name=wide.index.name)
+    history = wide.loc[: issued_at].reindex(grid)
     feats = F.build(history, with_target=False)
     feats = feats[feats["ts"] == issued_at]
     pred = model.predict(feats)
