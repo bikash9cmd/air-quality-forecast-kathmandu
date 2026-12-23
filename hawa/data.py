@@ -123,6 +123,12 @@ def clean_station(raw: pd.DataFrame, station: str) -> tuple[pd.Series, QualityRe
     drop("duplicate_timestamp", df["ts"].duplicated(keep="last"))
 
     s = df.set_index("ts")["average"].astype(float)
+    if s.empty:
+        # Every row was bad (e.g. a sensor sending only -999 codes). Return an empty series rather
+        # than crash building a grid from NaT bounds: callers reindex it onto their own grid, where
+        # it reads as a dark sensor and the forecast falls back to the neighbouring station.
+        rep.dropped["stuck_sensor"] = 0
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([], name="ts"), name=station), rep
     grid = pd.date_range(s.index.min().floor("D"), s.index.max().ceil("D") - pd.Timedelta("1h"), freq="h")
     s = s.reindex(grid)
     stuck = mask_stuck_runs(s)

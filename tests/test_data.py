@@ -64,3 +64,15 @@ def test_real_data_quality(real_wide):
     assert real_wide.min().min() >= 0
     assert real_wide.max().max() < 1000
     assert real_wide.index.is_monotonic_increasing and real_wide.index.is_unique
+
+
+def test_station_with_no_valid_rows_returns_empty_series():
+    # A sensor that keeps reporting but sends only "no reading" codes: every row is cleaned out.
+    raw = _raw([("2017-03-01 00:00", -999, -999, -999), ("2017-03-01 01:00", -999, -999, -999),
+                ("2017-03-01 02:00", 1500, 40, -5)])
+    s, rep = data.clean_station(raw, "ratnapark")
+    assert s.empty and s.name == "ratnapark" and s.index.name == "ts"
+    assert isinstance(s.index, pd.DatetimeIndex)
+    assert rep.rows_raw == 3 and rep.dropped["sentinel_in_hour"] == 2
+    assert rep.dropped["negative_average"] == 1
+    assert rep.hours_total == 0 and rep.completeness == 0.0
