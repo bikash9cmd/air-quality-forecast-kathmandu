@@ -109,6 +109,21 @@ def test_forecast_falls_back_when_a_sensor_goes_dark(aws_env):
     assert res["modes"]["pulchowk"] == "primary"
 
 
+def test_forecast_falls_back_when_a_sensor_sends_only_sentinel_codes(aws_env):
+    from hawa.aws import handlers
+
+    now = aws_env["now"]
+    table = boto3.resource("dynamodb", region_name=REGION).Table("readings")
+    # Ratnapark keeps reporting, but every reading in the hot window is a -999 "no reading" code.
+    items = table.query(KeyConditionExpression=Key("station").eq("ratnapark"))["Items"]
+    assert items
+    with table.batch_writer() as bw:
+        for item in items:
+            bw.put_item(Item=item | {"max": Decimal("-999"), "min": Decimal("-999"), "average": Decimal("-999")})
+    res = handlers.forecast_handler({"now": str(now)})
+    assert res["modes"] == {"ratnapark": "neighbour", "pulchowk": "primary"}
+
+
 def test_forecast_handler_does_not_resend_the_same_alert_every_hour(aws_env):
     from hawa.aws import handlers
 
